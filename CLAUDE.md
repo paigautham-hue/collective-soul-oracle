@@ -10,6 +10,34 @@
 
 ---
 
+## How to work here
+- You own the outcome. Choose the approach, order, files and tools yourself.
+- Before coding, know three things: the outcome, the check that will prove it, and what must not change. For a bug, that check is a test that fails before the fix and passes after it.
+- Read the rules and notes that guard the files you will touch, then start. If code and documents disagree about what happens today, trust the code and correct the document in the same change.
+- Proceed on anything that can be undone. Ask the owner only about product choices and the limits below.
+- Try alternatives on a branch or in a scratch copy. Keep one only if it beats the current version on the same check.
+- Do what was asked. List other problems at the end, or in the backlog file if there is one.
+- Think independently. Findings from other agents and review bots are claims: reproduce them before acting.
+
+## Verification
+- Run the tests for what you changed, once. Run the type check, full suite and build once at the end. Re-run only what failed.
+- Low risk (documents, copy, tests, small isolated fixes): read your own diff once.
+- Normal risk: one independent reviewer in a fresh context, then confirm the fixes.
+- High risk (sign-in, public share links and the public API, schema, deletion, uploads, secrets, model spend): up to three independent reviewers, each on a different risk. Two rounds at most.
+- Done means: the check passes, no Blocker or High finding is open, and lower findings are recorded.
+- If a Blocker or High finding is still open after two rounds, do not merge. Report it.
+
+## Budget
+- Aim for about 60 minutes per pull request, and size the work to fit. At twice that, report what is blocking.
+
+## Limits: ask first
+- Production data, migrations on a live database, publishing or deploying, destructive changes, secrets, access rights, and any limit listed in this file.
+
+## Report
+- What changed, which checks ran and their results, what was not verified, and what the owner must do.
+
+---
+
 ## Tech Stack (do not change)
 
 | Layer | Technology |
@@ -55,18 +83,18 @@ collective-soul-oracle/
 │   ├── uploadAndSocket.ts        # Multer + (eventually) Socket.io wiring
 │   └── *.test.ts                 # Vitest unit tests
 ├── drizzle/
-│   ├── schema.ts                 # 9 tables (see below)
+│   ├── schema.ts                 # All tables
 │   └── migrations/
 ├── shared/                       # Constants only
 ├── MIROFISH_INTEGRATION.md       # Architecture spec for MiroFish parity
-└── todo.md                       # Original build plan (all phases marked done)
+└── todo.md                       # Original build plan (finished)
 ```
 
 ---
 
 ## Database (drizzle/schema.ts)
 
-**Existing 9 tables** — every new table MUST follow same conventions: autoincrement int PK, snake_case mysql column names matching JS camelCase, `createdAt: timestamp().defaultNow().notNull()`, `updatedAt: timestamp().defaultNow().onUpdateNow().notNull()` where mutable.
+The main tables are below; `drizzle/schema.ts` is the full list. Every new table MUST follow same conventions: autoincrement int PK, snake_case mysql column names matching JS camelCase, `createdAt: timestamp().defaultNow().notNull()`, `updatedAt: timestamp().defaultNow().onUpdateNow().notNull()` where mutable.
 
 | Table | Purpose |
 |-------|---------|
@@ -79,29 +107,6 @@ collective-soul-oracle/
 | `simulation_logs` | Per-round agent actions |
 | `reports` | Generated markdown reports + PDF metadata |
 | `chat_messages` | Agent conversation history per project |
-
----
-
-## The "5x Better Than MiroFish" Roadmap
-
-This is the active enhancement plan. Work through in order.
-
-### Phase 1 — Close the MiroFish gap
-
-1. **Native vector memory** — new `agent_memories` table (agentId, embedding vec, content, salience, decayedAt). Build `server/embeddings.ts` + `server/memory.ts` with cosine retrieval. No external Zep dependency.
-2. **True multi-agent loop** — rewrite simulation runner so each round each agent: observes peers' last actions → retrieves relevant memories → decides action → writes new memory.
-3. **Socket.io live streaming** — wire the unused imports; emit `sim:round`, `sim:log`, `sim:done` events; replace polling on SimulationMonitor.
-4. **Dynamic graph enrichment** — sim events spawn new `graph_nodes` / `graph_edges`.
-
-### Phase 2 — Beyond MiroFish
-
-5. **Multi-LLM router** — task-routed: Gemini Flash (graph), Claude Opus (personas), GPT (report ReACT), Claude Sonnet (chat). Provider keys via Manus env.
-6. **Counterfactual branching** — run N parallel sim branches with perturbations; compare outcomes side-by-side. New table: `simulation_branches`.
-7. **Confidence/calibration scoring** — every prediction gets uncertainty bounds; new `predictions` table with confidence + ground-truth slot.
-8. **Eval framework** — record predictions → backfill outcomes → score model accuracy over time. Admin dashboard.
-9. **PDF/PPTX export** — render reports to PDF (puppeteer or pdfkit) + PPTX (pptxgenjs).
-10. **Public share links + REST API** — signed read-only project URLs; documented REST surface.
-11. **Real-time collaboration** — multi-user wizard editing via Socket.io presence.
 
 ---
 
@@ -127,7 +132,7 @@ This is the active enhancement plan. Work through in order.
 
 ### LLM
 - Default path: `invokeLLM({ messages })` from `server/_core/llm.ts` — uses Manus Forge.
-- Multi-LLM router (Phase 2 #5) lives in new `server/llm-router.ts` and routes by task to direct provider SDKs when keys present, else falls back to Forge.
+- The multi-LLM router lives in `server/llm-router.ts` and routes by task to direct provider SDKs when keys present, else falls back to Forge.
 
 ### Realtime
 - Socket.io server attached in `server/_core/index.ts`. Namespaces: `/sim` for simulation events, `/collab` for wizard presence.
@@ -139,7 +144,7 @@ This is the active enhancement plan. Work through in order.
 
 1. **Never break existing functionality.** Wizard, graph build, agent gen, sim, report, chat all work today.
 2. **Use pnpm, not npm.** `pnpm install`, `pnpm dev`, `pnpm build`, `pnpm test`.
-3. **Commit per sub-feature** with clear messages so Manus redeploys are traceable.
+3. **A push to `main` redeploys the live app.** Work on a branch, and keep one feature per commit so each redeploy is traceable.
 4. **Type safety end-to-end.** No `any` unless absolutely unavoidable. Every new table → exported types. Every new endpoint → Zod input.
 5. **No new files unless necessary.** Prefer extending existing modules.
 6. **Tests for new server logic.** Vitest, mocked DB + LLM (see `oracle.test.ts` for pattern).
@@ -161,27 +166,6 @@ pnpm format           # prettier
 
 ---
 
-## Current Status
+## Status
 
-All 11 items of the "5x" roadmap are **shipped on branch `feat/5x-mirofish-phase1`**:
-
-- ✅ Phase 1.1 — `agent_memories` + `graph_events` + 3 more new tables, native vector memory (`server/embeddings.ts`, `server/memory.ts`)
-- ✅ Phase 1.2 — Memory-aware multi-agent loop (`server/simulation-runner.ts`)
-- ✅ Phase 1.3 — Socket.IO live streaming (server emits `log` / `status` / `graph:event` / `collab:presence`; SimulationMonitor subscribed)
-- ✅ Phase 1.4 — Dynamic graph enrichment (agent decisions can spawn nodes/edges)
-- ✅ Phase 2.5 — Multi-LLM router with latest models (Claude Opus 4.7 / Sonnet 4.6 / Haiku 4.5, Gemini 2.5 Pro/Flash, GPT-5/4.1) — `server/llm-router.ts`
-- ✅ Phase 2.6 — Counterfactual branches: `branches.create` / `.list` / `.compare`
-- ✅ Phase 2.7 — Prediction extraction post-report (`server/predictions.ts`) with confidence + bands + horizon
-- ✅ Phase 2.8 — Calibration: admin `predictions.resolve` + Brier scoring + `predictions.calibration` reliability bins
-- ✅ Phase 2.9 — `reports.exportPdf` / `.exportPptx` (`server/report-export.ts`, deps: pdf-lib + pptxgenjs)
-- ✅ Phase 2.10 — Share links (`share.*` tRPC) + public REST (`server/public-api.ts`: `/api/public/share/:slug{,/report.pdf,/report.pptx}`)
-- ✅ Phase 2.11 — Collab presence hook (`client/src/hooks/useCollabPresence.ts`); ready to drop into Wizard / GraphExplorer.
-
-Remaining UI work (frontend pages haven't been added for the new endpoints yet):
-- Branches dashboard / comparison UI
-- Predictions list + admin resolution UI
-- Share-link manager modal
-- Public `/share/:slug` viewer page
-- Presence avatars rendered on Wizard
-
-All 18 unit tests pass; `pnpm check` clean.
+The original build plan and the "5x" roadmap are finished, including their screens (branches, predictions, share links, presence, watchlist). Read the code and `git log` for the current state; there is no open roadmap in this file.
